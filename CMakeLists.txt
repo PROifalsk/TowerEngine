@@ -1,57 +1,65 @@
-﻿# requires VULKAN SDK, include sdl2 and glm
+﻿cmake_minimum_required(VERSION 3.14)
 
-cmake_minimum_required (VERSION 3.8)
+project("TowerEngine" VERSION 1.0 LANGUAGES C CXX)
 
-if (POLICY CMP0141)
-  cmake_policy(SET CMP0141 NEW)
-  set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<IF:$<AND:$<C_COMPILER_ID:MSVC>,$<CXX_COMPILER_ID:MSVC>>,$<$<CONFIG:Debug,RelWithDebInfo>:EditAndContinue>,$<$<CONFIG:Debug,RelWithDebInfo>:ProgramDatabase>>")
-endif()
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-project ("TowerEngine")
+include(FetchContent)
 
-set(VULKAN_ROOT "C:/VulkanSDK/1.4.350.0") # VULKAN SDK root folder
-if(DEFINED ENV{VULKAN_SDK})
-    set(VULKAN_ROOT $ENV{VULKAN_SDK})
-endif()
+# ---------------------------------------------------------
+# 1. Подключение SDL2 (оставляем автоматическим, он работает)
+# ---------------------------------------------------------
+FetchContent_Declare(
+    SDL2
+    GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+    GIT_TAG release-2.30.x
+)
 
-file(TO_CMAKE_PATH "${VULKAN_ROOT}" VULKAN_ROOT)
+set(SDL_TESTS OFF CACHE BOOL "" FORCE)
+set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+set(SDL_STATIC ON CACHE BOOL "" FORCE)
 
-find_package(Vulkan REQUIRED)
+FetchContent_MakeAvailable(SDL2)
 
-add_library(glm INTERFACE)
-target_include_directories(glm INTERFACE "${VULKAN_ROOT}/Include/glm")
+FetchContent_Declare(
+    glm
+    GIT_REPOSITORY https://github.com/g-truc/glm.git
+    GIT_TAG 1.0.1 # Актуальная стабильная версия
+)
 
-add_library(SDL2 INTERFACE)
-target_include_directories(SDL2 INTERFACE "${VULKAN_ROOT}/Include/SDL2")
-target_link_libraries(SDL2 INTERFACE "${VULKAN_ROOT}/Lib/SDL2.lib")
+FetchContent_MakeAvailable(glm)
 
-add_library (TowerEngine SHARED
-	"thirdparty/stb_image.h"	
+# ---------------------------------------------------------
+# 2. Создание библиотеки движка
+# ВАЖНО: add_library должен быть ПЕРЕД всеми командами target_*
+# ---------------------------------------------------------
+add_library(TowerEngine SHARED
+    "thirdparty/glad/src/glad.c"
 
-	"include/TowerEngine.h"
-	"src/TowerEngine.cpp"
-	"include/VulkanInit.h"
-	"src/VulkanInit.cpp"
-	"include/WindowSystem.h"
-	"src/WindowSystem.cpp"
-	
-	"include/ResourceRegistry.h"
-	"src/ResourceRegistry.cpp"
- "include/EngineInstance.h" "src/EngineInstance.cpp")
+    "include/Api.h"
+    "src/Api.cpp"
+
+    "include/EngineInstance.h"
+    "src/EngineInstance.cpp"
+
+    "include/RenderCore.h"
+ "src/RenderCore.cpp" "include/RegistrySystem.h" "src/RegistrySystem.cpp")
+
+# ---------------------------------------------------------
+# 3. Настройка цели TowerEngine (идет СТРОГО ПОСЛЕ add_library)
+# ---------------------------------------------------------
+target_compile_definitions(TowerEngine PRIVATE TOWERENGINE_BUILDING)
 
 target_include_directories(TowerEngine PUBLIC
-	"${CMAKE_CURRENT_SOURCE_DIR}/include"
-	"${CMAKE_CURRENT_SOURCE_DIR}/thirdparty"
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty"
+    "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/glad/include" # <-- Путь к ручному GLAD
+    "${sdl2_SOURCE_DIR}/include"
 )
 
-target_link_libraries(TowerEngine PRIVATE
-	Vulkan::Vulkan
-	SDL2
-	glm
+# Линкуем только SDL. GLAD уже скомпилирован внутри TowerEngine благодаря glad.c выше.
+target_link_libraries(TowerEngine PUBLIC 
+    SDL2::SDL2-static 
+    glm::glm
 )
-
-if (CMAKE_VERSION VERSION_GREATER 3.12)
-  set_property(TARGET TowerEngine PROPERTY CXX_STANDARD 20)
-endif()
-
-# TODO: Добавьте тесты и целевые объекты, если это необходимо.

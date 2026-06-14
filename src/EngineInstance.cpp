@@ -1,68 +1,82 @@
 #pragma once
 #include "EngineInstance.h"
 
-#define VK_CHECK(x) do { VkResult err = x; if (err) { std::cerr << "Vulkan error: " << err << "\n"; throw std::runtime_error("Vulkan init failed"); } } while (0)
-
-VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
-	VkDebugUtilsMessageTypeFlagsEXT messageType,
-	const VkDebugUtilsMessengerCallbackDataEXT * pCallbackData, void* pUserData) {
-	std::cerr << "[Validation] " << pCallbackData->pMessage << "\n";
-	return VK_FALSE;
-}
-
-void EngineInstance::createWindow() {
-	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS))
-		throw std::runtime_error("sdl init failed");
-
-	window = SDL_CreateWindow(
-		initConfig.windowTitle, 0, 0, initConfig.windowWidth, initConfig.windowHeight,
-		SDL_WINDOW_RESIZABLE | SDL_WINDOW_VULKAN |
-		(initConfig.windowFullscreen ? SDL_WINDOW_FULLSCREEN : 0)
-	);
-
-	if (!window)
-		throw std::runtime_error("failed to create window");
-}
-void EngineInstance::createVulkanInstance() {
-	VkApplicationInfo appInfo{};
-	appInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
-	appInfo.pEngineName = "tower_engine";
-	appInfo.engineVersion = ENGINE_VERSION;
-	appInfo.pApplicationName = initConfig.appName;
-	appInfo.applicationVersion = initConfig.appVersion;
-	appInfo.apiVersion = VK_API_VERSION_1_4;
-
-	VkInstanceCreateInfo createInfo{};
-	createInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
-	createInfo.pApplicationInfo = &appInfo;
-
-	uint32_t sdlExtensionCount = 0;
-	if (SDL_Vulkan_GetInstanceExtensions(window, &sdlExtensionCount, NULL)) {
-		std::string err = SDL_GetError();
-		throw std::runtime_error("failed to get sdl extensions: " + err);
-	}
-	const char** sdlExtensions = (const char**)malloc(sdlExtensionCount * sizeof(const char*));
-	if (SDL_Vulkan_GetInstanceExtensions(window, &sdlExtensionCount, sdlExtensions)) {
-		std::string err = SDL_GetError();
-		throw std::runtime_error("failed to get sdl extensions: " + err);
+int EngineInstance::initWindow() {
+	if (SDL_Init(SDL_INIT_VIDEO) < 0) {
+		last_error = "[FATAL]: SDL_Init failed: " + std::string(SDL_GetError());
+		std::cerr << last_error << std::endl;
+		return -1;
 	}
 
-	std::vector<const char*> extensions(sdlExtensions, sdlExtensions + sdlExtensionCount);
-	if (true) extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+	SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+	SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
 
-	createInfo.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
-	createInfo.ppEnabledExtensionNames = extensions.data();
-	createInfo.enabledLayerCount = enableValidationLayers ? validationLayers.size() : 0;
-	createInfo.ppEnabledLayerNames = enableValidationLayers ? validationLayers.data() : nullptr;
+	uint32_t flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_SHOWN | SDL_WINDOW_OPENGL;
+	if (initContext.windowFullscreen) flags |= SDL_WINDOW_FULLSCREEN;
 
-	VK_CHECK(vkCreateInstance(&createInfo, nullptr, &instance));
+	window = SDL_CreateWindow(initContext.windowTitle.c_str(), 100, 100,
+		initContext.windowWidth, initContext.windowHeight, flags);
+
+	if (!window) {
+		SDL_Quit();
+		last_error = "[FATAL]: SDL_CreateWindow failed" + std::string(SDL_GetError());
+		std::cerr << last_error << std::endl;
+		return -1;
+	}
+
+	gl_context = SDL_GL_CreateContext(window);
+	if (!gl_context) {
+		SDL_DestroyWindow(window);
+		SDL_Quit();
+
+		last_error = "[FATAL]: SDL_GL_CreateContext failed:" + std::string(SDL_GetError());
+		std::cerr << last_error << std::endl;
+
+		return -1;
+	}
+
+	if (!gladLoadGLLoader(static_cast<GLADloadproc>(SDL_GL_GetProcAddress))) {
+		SDL_GL_DeleteContext(gl_context);
+		SDL_DestroyWindow(window);
+		SDL_Quit();
+
+		last_error = "[FATAL]: GLAD init failed";
+		std::cerr << last_error << std::endl;
+
+		return -1;
+	}
+
+	std::cout << "[INFO]: OpenGL version: " << glGetString(GL_VERSION) << std::endl;
+	std::cout << "[INFO]: GLSL version: " << glGetString(GL_SHADING_LANGUAGE_VERSION)
+		<< std::endl;
+
+	video_sys_ready = true;
+
+	return 0;
 }
-void EngineInstance::setupDebugMessenger() {
-	if (!enableValidationLayers) return;
-	VkDebugUtilsMessengerCreateInfoEXT createInfo{};
-	createInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
-	createInfo.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
-	createInfo.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT;
-	createInfo.pfnUserCallback = debugCallback;
-	VK_CHECK(vkCreateDebugUtilsMessengerEXT(instance, &createInfo, nullptr, &debugMessenger));
+void EngineInstance::discard() {
+	
+}
+
+int EngineInstance::updateWindow() {
+	frame_events.clear();
+	SDL_Event event;
+	while (SDL_PollEvent(&event)) frame_events.push_back(event);
+
+	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+	SDL_GL_SwapWindow(window);
+
+
+
+	return 0;
+}
+
+const void* EngineInstance::getEventPtr() {
+	return frame_events.data();
+}
+int32_t EngineInstance::getEventCount() {
+	return static_cast<int32_t>(frame_events.size());
 }
